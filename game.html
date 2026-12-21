@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biomech Impostor</title>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:#141238;color:#f1f0ff;font:500 16px/1.45 system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:16px}[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;background:#211e52;border:2px solid #423e86;border-radius:12px;padding:10px;min-height:46px;width:100%;margin-top:8px}
+button{font-weight:700}button:disabled{opacity:.5}.go{background:#8ff0e0;color:#10202b}
+.row{display:flex;gap:8px}.p{display:flex;gap:8px;align-items:center;border-left:8px solid #777;background:#211e52;padding:6px 10px;margin:6px 0;border-radius:8px}
+svg{width:34px;animation:idle 2s infinite}@keyframes idle{50%{transform:translateY(-3px)}}@media(prefers-reduced-motion:reduce){svg{animation:none}}
+#msg{color:#ffc14d;min-height:24px}#code{letter-spacing:.2em}
+</style></head><body><main>
+<h1>Biomech Impostor</h1>
+<p id="msg" role="status">Connecting…</p>
+<section id="entry" hidden>
+<label>Nickname<input id="nick" maxlength="14"></label>
+<label>Character<select id="gear"><option>Antenna</option><option>Fins</option><option>Halo</option><option>Crest</option></select></label>
+<button class="go" id="create">Create room</button>
+<label>Room code<input id="join" maxlength="5" autocapitalize="characters"></label>
+<button id="joinBtn">Join room</button>
+</section>
+<section id="lobby" hidden>
+<h2>Room <span id="code"></span></h2>
+<div id="list"></div>
+<label id="teamBox">Your team<select id="team"><option value="">Choose a team</option><option value="0">Coral</option><option value="1">Teal</option><option value="2">Amber</option><option value="3">Violet</option></select></label>
+<button id="ready">Not ready</button>
+<fieldset id="host"><legend>Host settings</legend>
+<label>Round<select id="duration"><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option></select></label>
+<label>Impostors<select id="impostors"><option>1</option><option>2</option><option>3</option></select></label>
+<label>Max players<select id="max_players"><option>8</option><option>12</option><option>16</option><option>24</option><option>32</option></select></label>
+<label>Teams<select id="auto"><option value="true">Automatic</option><option value="false">Manual</option></select></label>
+<button class="go" id="start">Start game</button></fieldset>
+<button id="leave">Leave room</button>
+</section>
+<section id="game" hidden>
+<h2 id="clock"></h2>
+<p>Keep your screen private.</p>
+<button class="go" id="reveal">Show my role</button>
+<h2 id="role" hidden></h2>
+<div id="play"></div>
+<button id="exit">Leave game</button>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// PASTE your two values from Supabase > Project Settings > API
+const URL_='https://ceugwostfcffwfswmyvd.supabase.co', KEY='sb_publishable_1usCjns4P48AHlTFm7timw_NpmTHlbv';
+const $=id=>document.getElementById(id);
+const C=['#ff6b6b','#2ed3b7','#ffc14d','#a88bff'],T=['Coral','Teal','Amber','Violet'];
+const G={Antenna:'<path d="M50 20V6" stroke="#fff" stroke-width="4"/><circle cx="50" cy="7" r="6" fill="#fff"/>',Fins:'<path d="M24 34L4 16l12 34zM76 34l20-18-12 34z" fill="#fff"/>',Halo:'<ellipse cx="50" cy="12" rx="26" ry="7" fill="none" stroke="#ffe27a" stroke-width="5"/>',Crest:'<path d="M30 24l6-18 14 12 14-12 6 18z" fill="#ff8fd0"/>'};
+const alien=(c,g)=>`<svg viewBox="0 0 100 100"><path d="M28 96q-4-32 22-32t22 32z" fill="${c}"/><circle cx="50" cy="44" r="30" fill="${c}"/><ellipse cx="50" cy="44" rx="23" ry="19" fill="#d8fbff"/><circle cx="41" cy="43" r="5" fill="#17163a"/><circle cx="59" cy="43" r="5" fill="#17163a"/>${G[g]||''}</svg>`;
+let db,me,code,channel,offset=0,room,role,seq=0;
+const say=t=>$('msg').textContent=t||'';
+const show=id=>['entry','lobby','game'].forEach(s=>$(s).hidden=s!==id);
+const store=(v)=>{try{v===undefined?0:v?localStorage.setItem('room',v):localStorage.removeItem('room');return localStorage.getItem('room')}catch(e){return null}};
+async function rpc(name,args){const{data,error}=await db.rpc(name,args);if(error){say(error.message);throw error}say();return data}
+function reset(){if(channel)db.removeChannel(channel);code=channel=room=role=null;store('');$('role').hidden=true;show('entry')}
+async function refresh(){
+  if(!code)return;const n=++seq,c=code;
+  const[r,p]=await Promise.all([db.from('rooms').select('*').eq('code',c).maybeSingle(),db.from('players').select('*').eq('code',c).order('uid')]);
+  if(n!==seq||c!==code)return;
+  if(r.error||p.error)return say('Connection lost. Retrying…');
+  if(!r.data)return reset();
+  room=r.data;
+  if(room.status==='playing'){show('game');return}
+  show('lobby');$('code').textContent=code;
+  $('list').replaceChildren(...p.data.map(x=>{const d=document.createElement('div');d.className='p';d.style.borderColor=C[x.team]||'#777';d.innerHTML=alien(C[x.team]||'#9a97c9',x.gear);
+    const s=document.createElement('span'),away=Date.now()+offset-Date.parse(x.seen)>45000;
+    s.textContent=`${x.nick}${x.uid===me?' (you)':''}${x.uid===room.host?', host':''}. ${T[x.team]||'No team yet'}. ${away?'Disconnected':x.ready?'Ready':'Not ready'}`;d.append(s);return d}));
+  const mine=p.data.find(x=>x.uid===me);if(!mine)return reset();
+  $('team').value=mine.team??'';$('teamBox').hidden=room.auto;
+  $('ready').textContent=mine.ready?'Ready':'Not ready';$('ready').className=mine.ready?'go':'';$('ready').dataset.on=mine.ready?'1':'';
+  $('host').hidden=room.host!==me;
+  for(const k of ['duration','impostors','max_players','auto'])$(k).value=String(room[k]);
+}
+async function beat(){if(!code)return;const t0=Date.now(),{data}=await db.rpc('ping',{p_code:code});if(data)offset=Date.parse(data)-(t0+Date.now())/2;refresh()}
+function enter(c){code=c;store(c);
+  channel=db.channel('room-'+c)
+    .on('postgres_changes',{event:'*',schema:'public',table:'rooms',filter:'code=eq.'+c},refresh)
+    .on('postgres_changes',{event:'*',schema:'public',table:'players',filter:'code=eq.'+c},refresh)
+    .subscribe();
+  beat()}
+const nick=()=>{const n=$('nick').value.trim();if(!n)say('Enter a nickname first.');return n};
+$('create').onclick=async()=>{const n=nick();if(n)enter(await rpc('create_room',{p_nick:n,p_gear:$('gear').value}))};
+$('joinBtn').onclick=async()=>{const n=nick();if(n)enter(await rpc('join_room',{p_code:$('join').value,p_nick:n,p_gear:$('gear').value}))};
+const setMe=ready=>rpc('set_me',{p_code:code,p_team:$('team').value===''?null:+$('team').value,p_ready:ready}).then(refresh);
+$('ready').onclick=()=>setMe(!$('ready').dataset.on);
+$('team').onchange=()=>setMe(false);
+for(const k of ['duration','impostors','max_players','auto'])$(k).onchange=()=>rpc('set_settings',{p_code:code,p_duration:+$('duration').value,p_impostors:+$('impostors').value,p_max:+$('max_players').value,p_auto:$('auto').value==='true'}).finally(refresh);
+$('start').onclick=()=>rpc('start_game',{p_code:code}).then(refresh);
+$('leave').onclick=async()=>{await rpc('leave_room',{p_code:code});reset()};
+$('exit').onclick=reset;
+$('reveal').onclick=async()=>{if(!$('role').hidden){$('role').hidden=true;$('reveal').textContent='Show my role';return}
+  if(!role){const{data}=await db.from('roles').select('role').eq('code',code).eq('uid',me).maybeSingle();role=data?.role}
+  if(!role)return say('Could not load your role. Try again.');
+  $('role').textContent=role==='impostor'?'You are the Impostor':'You are a Crewmate';$('role').hidden=false;$('reveal').textContent='Hide my role'};
+setInterval(beat,10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)beat()});
+(async()=>{try{
+  db=supabase.createClient(URL_,KEY);
+  let{data:{session}}=await db.auth.getSession();
+  if(!session){const r=await db.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}
+  me=session.user.id;say();show('entry');
+  const old=store();if(old)enter(old);
+}catch(e){say('v3 error: '+(e.name||'')+' '+(e.status||'')+' '+(e.message||e))}})();
+</script><script>
+let key3,cur,busy,done3,board=0;
+const el=(t,txt,fn,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(fn)e.onclick=fn;if(cls)e.className=cls;return e};
+async function load(){busy=true;const c=code,{data,error}=await db.rpc('open_mission',{p_code:c});busy=false;if(c!==code)return;
+  if(error)return say(error.message);if(data.done){done3=true;$('play').replaceChildren(el('h3','All missions finished. Wait for the timer.'));return}
+  if(data.closed)return;draw3(data)}
+function draw3(m){cur={id:m.id,end:Date.now()+m.left*1000};const d=m.data,box=$('play');
+  box.replaceChildren(el('h3',`${m.title} (${m.level})`),el('p',m.brief),el('p'));cur.t=box.lastChild;let get;
+  if(m.kind==='range'){const i=el('input'),o=el('h3'),v=el('div');i.type='range';i.min=d.min;i.max=d.max;i.step=d.step;i.value=d.view==='pelvis'?0:d.min;
+    const paint=()=>{const x=+i.value;o.textContent=`${x} ${d.unit}`;
+      if(d.view==='speed')v.innerHTML=`<div style="text-align:center">${alien(C[1],'Antenna')}</div>`,v.querySelector('svg').style.animationDuration=(1.2/x)+'s';
+      if(d.view==='width')v.innerHTML=`<svg viewBox="0 0 100 40" style="width:100%;animation:none" fill="#8ff0e0"><ellipse cx="${46-x*1.5}" cy="14" rx="4" ry="9"/><ellipse cx="${54+x*1.5}" cy="28" rx="4" ry="9"/></svg>`;
+      if(d.view==='pelvis')v.innerHTML=`<svg viewBox="0 0 100 60" style="width:100%;animation:none" fill="#fff" font-size="6"><text x="35" y="6">Front ↑</text><g transform="rotate(${-x} 50 32)"><rect x="20" y="28" width="60" height="9" rx="4" fill="#a88bff"/><text x="16" y="48">Left (stance)</text><text x="62" y="48">Right (swing)</text></g></svg>`};
+    i.oninput=paint;paint();box.append(v,o,i);get=()=>({v:+i.value})}
+  if(m.kind==='match'){const s=Object.entries(d.rows).map(([name,opts])=>{const l=el('label',name),q=el('select');q.append(new Option('Choose',''),...opts.map(x=>new Option(x)));l.append(q);box.append(l);return[name,q]});
+    get=()=>Object.fromEntries(s.map(([n,q])=>[n,q.value]))}
+  if(m.kind==='timeline'){let order=[],high=[];const items=[...d.items].sort(()=>Math.random()-.5),wrap=el('div');
+    const paint=()=>{const full=order.length===items.length;wrap.replaceChildren(el('p',full?'Now tap the two where the COM is highest.':'Tap the events in gait cycle order.'),
+      ...(full?order:items).map(x=>{const n=order.indexOf(x);return el('button',full?x+(high.includes(x)?' (highest)':''):(n<0?x:`${n+1}. ${x}`),()=>{if(!full){if(n<0)order.push(x)}else high=high.includes(x)?high.filter(y=>y!==x):[...high,x];paint()},high.includes(x)?'go':'')}),
+      el('button','Start over',()=>{order=[];high=[];paint()}))};
+    paint();box.append(wrap);get=()=>({order,high:[...high].sort()})}
+  cur.send=async()=>{if(cur.sent)return;cur.sent=true;const{data,error}=await db.rpc('answer_mission',{p_code:code,p_id:m.id,p_ans:get()});
+    const next=el('button','Next mission',()=>{cur=null;box.replaceChildren()},'go');
+    if(error){say(error.message);box.append(next);return}
+    box.replaceChildren(el('h3',data.correct?`Correct, +${data.points} points`:'Not correct'),el('p',data.explain));
+    if(data.energy!=null){const meter=el('meter');meter.max=100;meter.value=data.energy;meter.style.width='100%';box.append(el('p','Energy cost (illustration only)'),meter)}
+    box.append(next)};
+  box.append(el('button','Submit answer',()=>cur.send(),'go'))}
+async function scores(){const c=code,{data,error}=await db.rpc('scoreboard',{p_code:c});if(error||c!==code)return;
+  const teams=T.map((name,i)=>{const p=data.filter(x=>x.team===i);return{name,avg:p.length?Math.round(p.reduce((s,x)=>s+ +x.points,0)/p.length):null}}).filter(t=>t.avg!==null).sort((a,b)=>b.avg-a.avg);
+  $('play').replaceChildren(el('h3','Team scores (average per player)'),...teams.map(t=>el('p',`${t.name}: ${t.avg}`)),el('h3','Players'),...data.map(x=>el('p',`${x.nick}: ${x.points} points, ${x.done}/5 missions`)))}
+setInterval(()=>{if(room?.status!=='playing'||!code)return;
+  if(key3!==code){key3=code;cur=null;done3=false;board=0;$('play').replaceChildren()}
+  const e=(Date.now()+offset-Date.parse(room.started_at))/1000,M={5:130,6:190,7:250}[room.duration];
+  if(e<20){$('clock').textContent=`Role reveal: ${Math.ceil(20-e)} s`;return}
+  if(e<20+M){$('clock').textContent=`Missions: ${Math.ceil(20+M-e)} s`;
+    if(!cur&&!busy&&!done3)load();
+    else if(cur&&!cur.sent){const s=Math.ceil((cur.end-Date.now())/1000);cur.t.textContent=`${Math.max(0,s)} s for this mission`;if(s<=0)cur.send()}}
+  else{$('clock').textContent='Mission phase finished';if(Date.now()-board>5000){board=Date.now();scores()}}},500);
+</script></body></html>
