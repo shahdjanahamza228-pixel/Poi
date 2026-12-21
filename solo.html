@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biomech Impostor</title>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:#141238;color:#f1f0ff;font:500 16px/1.45 system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:16px}[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;background:#211e52;border:2px solid #423e86;border-radius:12px;padding:10px;min-height:46px;width:100%;margin-top:8px}
+button{font-weight:700}button:disabled{opacity:.5}.go{background:#8ff0e0;color:#10202b}
+.row{display:flex;gap:8px}.p{display:flex;gap:8px;align-items:center;border-left:8px solid #777;background:#211e52;padding:6px 10px;margin:6px 0;border-radius:8px}
+svg{width:34px;animation:idle 2s infinite}@keyframes idle{50%{transform:translateY(-3px)}}@media(prefers-reduced-motion:reduce){svg{animation:none}}
+#msg{color:#ffc14d;min-height:24px}#code{letter-spacing:.2em}
+#map>svg{width:100%;animation:none;background:radial-gradient(#fff 1px,transparent 2px) 0 0/31px 37px,#0b0a26;border-radius:16px;touch-action:manipulation}
+#map svg svg{width:12px;height:12px;animation:none}#map .walking{animation:bob .25s infinite alternate}@keyframes bob{to{transform:translateY(-1.5px)}}
+#map rect.target{stroke:#ffc14d;stroke-width:1.5;animation:glow .8s infinite alternate}@keyframes glow{to{fill:#4b3f8f}}
+#map svg.maze{width:100%;height:auto;max-height:58vh;animation:none;background:#2a2470;border-radius:14px;border:4px solid #a88bff}
+#map svg.maze svg{width:1px;height:1.1px;animation:none}#map .who{transition:transform .17s linear}
+#map .box{animation:wob .6s infinite alternate;transform-box:fill-box;transform-origin:center}@keyframes wob{to{transform:rotate(9deg) scale(1.12)}}
+#pad{display:grid;grid-template-columns:repeat(3,76px);gap:6px;justify-content:center}#pad button{height:52px;font-size:24px;touch-action:none;user-select:none;-webkit-user-select:none}
+#play{animation:pop .35s}@keyframes pop{from{transform:scale(.6)}}
+</style></head><body><main><h1>Solo practice</h1><p id="clock"></p><p id="msg"></p><div id="top"></div><div id="map"></div><div id="play"></div><a href="play.html" style="color:#8ff0e0">Back to multiplayer</a></main>
+<script>
+const $=id=>document.getElementById(id);let cur,step,code='solo';const say=t=>$('msg').textContent=t||'';
+const C=['#ff6b6b','#2ed3b7','#ffc14d','#a88bff'],T=['Coral','Teal','Amber','Violet'];
+const G={Antenna:'<path d="M50 20V6" stroke="#fff" stroke-width="4"/><circle cx="50" cy="7" r="6" fill="#fff"/>',Fins:'<path d="M24 34L4 16l12 34zM76 34l20-18-12 34z" fill="#fff"/>',Halo:'<ellipse cx="50" cy="12" rx="26" ry="7" fill="none" stroke="#ffe27a" stroke-width="5"/>',Crest:'<path d="M30 24l6-18 14 12 14-12 6 18z" fill="#ff8fd0"/>'};
+const alien=(c,g)=>`<svg viewBox="0 0 100 100"><path d="M28 96q-4-32 22-32t22 32z" fill="${c}"/><circle cx="50" cy="44" r="30" fill="${c}"/><ellipse cx="50" cy="44" rx="23" ry="19" fill="#d8fbff"/><circle cx="41" cy="43" r="5" fill="#17163a"/><circle cx="59" cy="43" r="5" fill="#17163a"/>${G[g]||''}</svg>`;
+const el=(t,txt,fn,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(fn)e.onclick=fn;if(cls)e.className=cls;return e};
+function draw3(m){cur={id:m.id,end:Date.now()+m.left*1000};const d=m.data,box=$('play');
+  box.replaceChildren(el('h3',`${m.title} (${m.level})`),el('p',m.brief),el('p'));cur.t=box.lastChild;let get;
+  if(m.kind==='range'){const i=el('input'),o=el('h3'),v=el('div');i.type='range';i.min=d.min;i.max=d.max;i.step=d.step;i.value=d.view==='pelvis'?0:d.min;
+    const paint=()=>{const x=+i.value;o.textContent=`${x} ${d.unit}`;
+      if(d.view==='speed')v.innerHTML=`<div style="text-align:center">${alien(C[1],'Antenna')}</div>`,v.querySelector('svg').style.animationDuration=(1.2/x)+'s';
+      if(d.view==='width')v.innerHTML=`<svg viewBox="0 0 100 40" style="width:100%;animation:none" fill="#8ff0e0"><ellipse cx="${46-x*1.5}" cy="14" rx="4" ry="9"/><ellipse cx="${54+x*1.5}" cy="28" rx="4" ry="9"/></svg>`;
+      if(d.view==='pelvis')v.innerHTML=`<svg viewBox="0 0 100 60" style="width:100%;animation:none" fill="#fff" font-size="6"><text x="35" y="6">Front ↑</text><g transform="rotate(${-x} 50 32)"><rect x="20" y="28" width="60" height="9" rx="4" fill="#a88bff"/><text x="16" y="48">Left (stance)</text><text x="62" y="48">Right (swing)</text></g></svg>`};
+    i.oninput=paint;paint();box.append(v,o,i);get=()=>({v:+i.value})}
+  if(m.kind==='match'){const s=Object.entries(d.rows).map(([name,opts])=>{const l=el('label',name),q=el('select');q.append(new Option('Choose',''),...opts.map(x=>new Option(x)));l.append(q);box.append(l);return[name,q]});
+    get=()=>Object.fromEntries(s.map(([n,q])=>[n,q.value]))}
+  if(m.kind==='timeline'){let order=[],high=[];const items=[...d.items].sort(()=>Math.random()-.5),wrap=el('div');
+    const paint=()=>{const full=order.length===items.length;wrap.replaceChildren(el('p',full?'Now tap the two where the COM is highest.':'Tap the events in gait cycle order.'),
+      ...(full?order:items).map(x=>{const n=order.indexOf(x);return el('button',full?x+(high.includes(x)?' (highest)':''):(n<0?x:`${n+1}. ${x}`),()=>{if(!full){if(n<0)order.push(x)}else high=high.includes(x)?high.filter(y=>y!==x):[...high,x];paint()},high.includes(x)?'go':'')}),
+      el('button','Start over',()=>{order=[];high=[];paint()}))};
+    paint();box.append(wrap);get=()=>({order,high:[...high].sort()})}
+  cur.send=async()=>{if(cur.sent)return;cur.sent=true;step=m.id+1;const{data,error}=await db.rpc('answer_mission',{p_code:code,p_id:m.id,p_ans:get()});
+    const next=el('button','Continue',()=>{cur=null;box.replaceChildren()},'go');
+    if(error){say(error.message);box.append(next);return}
+    box.replaceChildren(el('h3',(0,data.correct)?`Correct, +${data.points} points`:'Not correct'),el('p',data.explain));
+    if(data.energy!=null){const meter=el('meter');meter.max=100;meter.value=data.energy;meter.style.width='100%';box.append(el('p','Energy cost (illustration only)'),meter)}
+    box.append(next)};
+  box.append(el('button','Submit answer',()=>cur.send(),'go'))}
+const MAZE=['###########','#B...#...B#','#.##.#.##.#','#.#.....#.#','#...###...#','##.#...#.##','#....S....#','##.#...#.##','#...###...#','#.#..B..#.#','#.##.#.##.#','#B...#...B#','###########'];
+const Q=[{id:1,title:'Gait cycle timeline',brief:'Order the events, then pick the two highest COM points.',kind:'timeline',data:{items:['Loading Response','Mid Stance','Pre-Swing','Mid Swing']},a:{order:['Loading Response','Mid Stance','Pre-Swing','Mid Swing'],high:['Mid Stance','Mid Swing']},x:'COM is highest at Mid Stance and Mid Swing, lowest at Loading Response and Pre-Swing.'},
+{id:2,title:'Speed control',brief:'Set the most efficient speed.',kind:'range',data:{min:.5,max:2.2,step:.01,unit:'m/s',view:'speed'},r:[1.3,1.36],x:'Metabolic efficiency is greatest at about 1.33 m/s.'},
+{id:3,title:'Step width',brief:'Set an efficient step width.',kind:'range',data:{min:0,max:24,step:1,unit:'cm',view:'width'},r:[8,10],x:'Normal step width is about 8 to 10 cm.'},
+{id:4,title:'Match the plane',brief:'Choose each plane.',kind:'match',data:{rows:{'Pelvic rotation':['Frontal','Sagittal','Transverse'],'Pelvic tilt':['Frontal','Sagittal','Transverse']}},a:{'Pelvic rotation':'Transverse','Pelvic tilt':'Frontal'},x:'Rotation is transverse; tilt is frontal.'},
+{id:5,title:'Rotate the pelvis',brief:'The right leg is swinging. Rotate the pelvis.',kind:'range',data:{min:-15,max:15,step:1,unit:'degrees',view:'pelvis'},r:[3,5],x:'The swing side rotates forward about 4 degrees.'}];
+let role,left=0,score=0,done=0,pos,bots,boxes,qi,sabLeft,frozen=0,reversed=0;
+const db={rpc:async(_,{p_id,p_ans})=>{const q=Q[p_id-1],ok=q.r?p_ans.v>=q.r[0]&&p_ans.v<=q.r[1]:Object.keys(q.a).every(k=>JSON.stringify(p_ans[k])===JSON.stringify(k==='high'?[...q.a[k]].sort():q.a[k]));if(ok){score+=100;done++}return{data:{correct:ok,points:ok?100:0,explain:q.x}}}};
+const free=(x,y)=>MAZE[y]?.[x]&&MAZE[y][x]!=='#';
+function grid(){$('map').style.cssText='display:grid;grid-template-columns:repeat(11,1fr);gap:2px';$('map').replaceChildren(...MAZE.flatMap((r,y)=>[...r].map((t,x)=>{const d=el('div');d.style.cssText=`aspect-ratio:1;border-radius:4px;text-align:center;font-size:18px;background:${t==='#'?'#5b4bc4':'#1b1848'}`;
+  const b=bots.find(b=>b.x===x&&b.y===y);d.textContent=pos[0]===x&&pos[1]===y?'🧑‍🚀':b?['🔴','🟡','🟣'][b.i]:boxes.has(x+','+y)?'📦':'';return d})))}
+function move(dx,dy){if(cur||left<=0)return;const k=Date.now()<reversed?-1:1,x=pos[0]+dx*k,y=pos[1]+dy*k;if(!free(x,y))return;pos=[x,y];
+  if(boxes.delete(x+','+y)&&qi<5){draw3({...Q[qi++],level:'Practice',left:40})}grid()}
+function start(r){role=r;left=90;score=done=qi=0;sabLeft=3;cur=null;pos=[5,6];boxes=new Set;MAZE.forEach((row,y)=>[...row].forEach((t,x)=>t==='B'&&boxes.add(x+','+y)));
+  const bad=r==='Crewmate'?Math.floor(Math.random()*3):-1;bots=['Red','Amber','Violet'].map((n,i)=>({n,i,x:5,y:6,done:0,bad:i===bad}));$('play').replaceChildren();
+  const pad=['◀','▲','▼','▶'].map((s,i)=>el('button',s,()=>move(...[[-1,0],[0,-1],[0,1],[1,0]][i])));const row=el('div',null,null,'row');row.append(...pad);
+  $('top').replaceChildren(el('p',`You are the ${r}.`),row);
+  if(r==='Impostor')$('top').append(el('button','Freeze the bots',()=>{if(sabLeft&&Date.now()>frozen+10000){sabLeft--;frozen=Date.now()+5000;score+=50}}));grid()}
+function vote(){$('top').replaceChildren();$('map').style.display='none';cur=null;
+  $('play').replaceChildren(el('h3','Emergency meeting'),...bots.map(b=>el('p',`${b.n}: finished ${b.done} tasks`)),el('p',`You: finished ${done} tasks`),...[...bots.map(b=>el('button','Vote '+b.n,()=>end(b))),el('button','Skip',()=>end(null))])}
+function end(choice){const n={};const add=k=>n[k]=(n[k]||0)+1;if(choice)add(choice.n);
+  const low=[...bots,{n:'You',done}].sort((a,b)=>a.done-b.done);bots.forEach(b=>add(Math.random()<.6?low.find(p=>p.n!==b.n).n:'skip'));
+  const s=Object.entries(n).sort((a,b)=>b[1]-a[1]),out=s[1]&&s[1][1]===s[0][1]?null:s[0][0];
+  const caught=role==='Crewmate'?bots.some(b=>b.bad&&b.n===out):out==='You',win=role==='Crewmate'?caught:!caught;if(win)score+=role==='Crewmate'?100:200;
+  $('play').replaceChildren(el('h3',win?'You win':'You lose'),el('p',`Voted out: ${out&&out!=='skip'?out:'nobody'}. Score: ${score}.`),el('button','Play again',menu,'go'))}
+function menu(){$('play').replaceChildren();$('map').replaceChildren();$('top').replaceChildren(...['Crewmate','Impostor'].map(r=>el('button','Practise as '+r,()=>start(r),'go')),el('button','Mission practice only',()=>{let i=0;const next=()=>{if(i<5){draw3({...Q[i++],level:'Practice',left:40});$('play').append(el('button','Skip to next',next))}};next()}))}
+setInterval(()=>{if(left<=0)return;left--;$('clock').textContent=`${left} s`;
+  bots.forEach(b=>{if(Date.now()<frozen)return;const d=[[1,0],[-1,0],[0,1],[0,-1]].filter(([x,y])=>free(b.x+x,b.y+y));const[x,y]=d[Math.floor(Math.random()*d.length)];b.x+=x;b.y+=y;if(Math.random()<(b.bad?.01:.05))b.done=Math.min(5,b.done+1)});
+  if(role==='Crewmate'&&(left===60||left===30)){reversed=Date.now()+8000;say('Sabotage: controls reversed');setTimeout(say,8000)}
+  if(!cur)grid();if(!left)vote()},1000);
+menu();
+</script></body></html>
